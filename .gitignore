@@ -1,0 +1,20 @@
+# The engine is fetched by scripts/get-engine.ps1.
+/ps2-native-recomp/
+# Made from the games: never publish these
+/games/
+/generated/
+/output/
+/patches/english/
+/patches/textures/
+/patches/textures-packed/
+*.iso
+*.state
+*.ps2
+# The finished saves are meant to be here
+!/patches/saves/*.ps2
+# Builds, logs, caches
+/build/
+/dist/
+/logs/
+/launcher/target/
+__pycache__/

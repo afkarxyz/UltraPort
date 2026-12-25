@@ -1,0 +1,18 @@
+gametitle=Ultraman Fighting Evolution 3 (SLPS-25441)
+comment=HD body textures: fixes the texture height so that replacement textures can be recognised
+
+patch=1,EE,00355318,word,00166D3A
+patch=1,EE,0035531C,word,31AD3FFF
+patch=1,EE,00355320,word,39AD2A13
+patch=1,EE,00355324,word,15A00006
+patch=1,EE,00355328,word,FE000030
+patch=1,EE,0035532C,word,240D0BFC
+patch=1,EE,00355330,word,000D683C
+patch=1,EE,00355334,word,35AD0008
+patch=1,EE,00355338,word,FE0D0030
+patch=1,EE,0035533C,word,00000000
+patch=1,EE,00355340,word,03E00008
+patch=1,EE,00355344,word,00000000
+patch=1,EE,00337794,word,0C0D54C6
+patch=1,EE,003379B0,word,0C0D54C6
+patch=1,EE,00337BD0,word,0C0D54C6

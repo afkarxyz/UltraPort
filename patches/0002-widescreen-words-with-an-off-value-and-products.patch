@@ -1,0 +1,83 @@
+diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
+index f9c62b2..8241f19 100644
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -31,6 +31,12 @@ struct Patch {
+     std::uint64_t value;
+ };
+ 
++// A word of the game that holds the product of two others (floats), such as an entry of a camera matrix the game only works out
++// again when the camera changes.
++struct WideProduct {
++    std::uint32_t address, a, b;
++};
++
+ struct AxisPress {
+     std::uint64_t frame;
+     std::uint32_t frames;
+@@ -68,7 +74,11 @@ struct Options {
+     // hold the patch's values, while it is off the values they had at boot (taken just before the first patches are written). Both are
+     // written whenever patches are (every frame, after a state load), whatever the line's place, so a state saved in either mode loads
+     // right in either mode. set_widescreen() switches the picture's 16:9 stretch and these words together, at a frame boundary.
++    // A fifth value on a line is the word for "off", for words the game fills in after boot. A line "product <address> <a> <b>" keeps
++    // the word at <address> at the float product of the words at <a> and <b>, on and off.
+     std::vector<Patch> wide_patches;
++    std::vector<std::pair<std::size_t, std::uint64_t>> wide_off;  // the lines of wide_patches with a fifth value
++    std::vector<WideProduct> wide_products;
+     std::function<void()> on_vblank;
+     std::function<void()> before_latch;  // sample the window immediately before the committed input latch
+     // Called about every 20 ms by the game's own thread while it waits for something long (a live translation, ee_live.cpp). Set by a window run
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+index a79af89..7c0a908 100644
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -40,6 +40,7 @@
+ #include <pthread.h>
+ #endif
+ #include <atomic>
++#include <bit>
+ #include <cctype>
+ #include <chrono>
+ #include <cstdio>
+@@ -330,6 +331,7 @@ void apply_patches(bool boot) {
+     if (boot && g_wide_original.size() != g_options.wide_patches.size()) {
+         g_wide_original.clear();
+         for (const Patch &p : g_options.wide_patches) g_wide_original.push_back(read_patch_word(p.address, p.bytes));
++        for (const auto &[line, off] : g_options.wide_off) g_wide_original[line] = off;
+     }
+     for (const Patch &p : g_options.patches) {
+         if (boot ? p.place == 1 : p.place == 0) continue;
+@@ -341,6 +343,8 @@ void apply_patches(bool boot) {
+             const Patch &p = g_options.wide_patches[i];
+             write_patch_word(p.address, p.bytes, g_options.widescreen ? p.value : g_wide_original[i]);
+         }
++    for (const WideProduct &p : g_options.wide_products)
++        st32(p.address, std::bit_cast<std::uint32_t>(std::bit_cast<float>(ld32(p.a)) * std::bit_cast<float>(ld32(p.b))));
+ }
+ 
+ // PS2_TRACK=address,length (hex, bytes of main memory): at every frame print the words of that range that changed since the
+@@ -1636,11 +1640,20 @@ bool load_patches(const std::string &path) {
+ bool load_widescreen_patches(const std::string &path) {
+     std::FILE *f = os::open(path, "r");
+     if (!f) return false;
+-    unsigned place = 0, bytes = 0;
+-    unsigned long address = 0;
+-    unsigned long long value = 0;
+-    while (std::fscanf(f, "%u %lx %u %llx", &place, &address, &bytes, &value) == 4)
++    char line[256];
++    while (std::fgets(line, sizeof line, f)) {
++        unsigned place = 0, bytes = 0;
++        unsigned long address = 0, a = 0, b = 0;
++        unsigned long long value = 0, off = 0;
++        if (std::sscanf(line, " product %lx %lx %lx", &address, &a, &b) == 3) {
++            g_options.wide_products.push_back({static_cast<std::uint32_t>(address), static_cast<std::uint32_t>(a), static_cast<std::uint32_t>(b)});
++            continue;
++        }
++        const int fields = std::sscanf(line, "%u %lx %u %llx %llx", &place, &address, &bytes, &value, &off);
++        if (fields < 4) continue;
++        if (fields == 5) g_options.wide_off.emplace_back(g_options.wide_patches.size(), off);
+         g_options.wide_patches.push_back({static_cast<std::uint8_t>(place), static_cast<std::uint8_t>(bytes), static_cast<std::uint32_t>(address), value});
++    }
+     std::fclose(f);
+     return true;
+ }

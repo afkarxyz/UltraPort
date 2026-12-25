@@ -1,0 +1,8 @@
+Controller button icons used in the UltraPort launcher Controls tab.
+The controllers themselves are the trademarks of their respective makers.
+
+icons: Input Prompts 1.5 by Kenney (www.kenney.nl), https://kenney.nl/assets/input-prompts,
+Creative Commons Zero, CC0 1.0.
+
+playstation_button_start, playstation_button_select and xbox_button_view are drawn by
+scripts/make_launcher_art.py, not by Kenney.

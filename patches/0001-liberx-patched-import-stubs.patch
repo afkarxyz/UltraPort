@@ -1,0 +1,40 @@
+diff --git a/recomp/codegen.cpp b/recomp/codegen.cpp
+index 79079ee..be0b1d6 100644
+--- a/recomp/codegen.cpp
++++ b/recomp/codegen.cpp
+@@ -1311,7 +1311,14 @@ private:
+             else
+                 line(std::format("c.pc = {}; syscall(c, {}); if (c.pc != {}) return;", pc(i.pc + 4), pc(i.pc), pc(i.pc + 4)));
+             break;
+-        case Break: line(std::format("breakpoint(c, {});", pc(i.pc))); break;
++        case Break:
++            // Sony's liberx links ERX modules by overwriting "break; addiu $zero,$zero,N" import stubs in the program itself with a jump
++            // to the export. The translated stub looks whether that happened and lets the interpreter run what is there now.
++            if (!in_slot)
++                line(std::format("if (ld32({0}) != 0x{1:08X}u) [[unlikely]] {{ c.pc = {0}; [[clang::musttail]] return dispatch(c, {2}u, depth); }}",
++                                 pc(i.pc), i.word, (pending_ << 2) | 1u));
++            line(std::format("breakpoint(c, {});", pc(i.pc)));
++            break;
+         case Sync: case Cache: case Pref: break;
+         case Mfhi: set_d(rd, "c.hi.d[0]"); break;
+         case Mflo: set_d(rd, "c.lo.d[0]"); break;
+diff --git a/runtime/src/interp.cpp b/runtime/src/interp.cpp
+index 4bf1da5..f181da6 100644
+--- a/runtime/src/interp.cpp
++++ b/runtime/src/interp.cpp
+@@ -778,12 +778,13 @@ void interpret_from(Cpu &c, std::uint32_t start, std::uint32_t depth) {
+         ++g_reported;
+         std::fprintf(stderr, "[interp] interpreting at 0x%08X (ra 0x%08X, frame %llu)\n", pc, c.r[31].w[0], static_cast<unsigned long long>(frame_count()));
+     }
+-    if (!pending && ee::live::nothing_at(pc)) [[unlikely]] return missing_code(c, pc);
++    const bool tagged = (start & 1u) != 0;  // may have nothing pending: a patched instruction at the start of a block
++    if (!tagged && ee::live::nothing_at(pc)) [[unlikely]] return missing_code(c, pc);
+     const bool forced_any = interp_forced_any();
+     const bool native = ee::tier1::supported && ee::tier1::enabled();
+     const Labels *labels = labels_for(pc);
+     std::uint32_t seen_epoch = modules_epoch();
+-    bool resumed = pending != 0;
++    bool resumed = tagged;
+     bool check = false;          // at the start of a block that a branch reached: look for translated code
+     std::uint32_t from = pc;     // the branch that reached it
+ 

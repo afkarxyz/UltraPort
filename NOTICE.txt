@@ -1,0 +1,27 @@
+UltraPort
+Copyright (c) 2026 afkarxyz
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details. The full text is in
+LICENSE.
+
+This notice covers every file that does not name another license.
+
+patches/0001 to 0006 change ps2-native-recomp (https://github.com/exoteric33/ps2-native-recomp), GPL-3.0-or-later:
+  Copyright (c) 2026 Samir Nuri (ps2-web-recomp, where the recompiler, the runtime and the tools started)
+  Copyright (c) 2026 exoteric33 and contributors
+  Copyright (C) 2002-2026 PCSX2 Dev Team (the graphics part in pcsx2-gs)
+Its source is not in this repository. scripts/get-engine.ps1 fetches the exact version and applies the patches.
+
+The launcher (launcher/) is GPL-2.0-or-later. Parts by others in it, under their own licenses:
+  src/bin/ultraport/astryx                  Astryx, MIT license, text in assets/astryx.LICENSE there
+  src/bin/ultraport/astryx/assets           fonts under the SIL Open Font License 1.1, text beside each font
+  assets/lucide, astryx/assets/icons        Lucide icons, ISC license, text beside the icons
+  assets/pads                               Input Prompts by Kenney, CC0 1.0, details in assets/pads/LICENSE.txt
+Rune and the other Rust packages in launcher/ultraport/Cargo.lock are downloaded when you build, each under its own license.
+
+patches/saves holds finished saves for the three games. The save's icon in them was made by the game and belongs to its owners.
+The pictures in docs/images show the games and belong to their owners.

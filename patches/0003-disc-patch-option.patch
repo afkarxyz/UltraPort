@@ -1,0 +1,170 @@
+diff --git a/host/main.cpp b/host/main.cpp
+index aa35f18..5c0204a 100644
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -122,7 +122,7 @@ int usage() {
+                  "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
+                  "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
+                  "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
+-                 "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--widescreen-patches file] [--patches file]\n"
++                 "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--widescreen-patches file] [--patches file] [--disc-patch file]\n"
+                  "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n");
+     return 2;
+ }
+@@ -912,6 +912,8 @@ int main(int argc, char **argv) {
+         else if (a == "--trace-io") ps2::g_options.trace_io = true;
+         else if (a == "--trace-threads") ps2::g_options.trace_threads = true;
+         else if (a == "--disc" && i + 1 < argc) ps2::g_options.disc_path = argv[++i];
++        // Without its patch the game still runs, in its own language.
++        else if (a == "--disc-patch" && i + 1 < argc) ps2::disc::load_patch(argv[++i]);
+         else if (a == "--game-dir" && i + 1 < argc) given_game_dir = argv[++i];
+         else if (a == "--memcard" && i + 1 < argc) ps2::g_options.memcard_path = argv[++i];
+         else if (a == "--trace-iop") ps2::g_options.trace_iop_modules = true;
+diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
+index 435e31e..8f04d97 100644
+--- a/runtime/include/ps2/disc.hpp
++++ b/runtime/include/ps2/disc.hpp
+@@ -22,6 +22,10 @@ using Probe = std::function<bool(std::uint64_t offset, std::size_t size)>;
+ 
+ bool open(const std::string &path);
+ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe = {});
++// --disc-patch <file>: changes laid over every image opened after this, without touching the image (a translation, say). The file
++// holds groups of sectors, each XORed with the original one, and a checksum of the originals: a group whose sectors are not the
++// expected ones (a modified disc) is left out whole. scripts/make_disc_patch.py of UltraPort writes such files. False: not usable.
++bool load_patch(const std::string &path);
+ bool is_open();
+ bool read(std::uint32_t sector, std::uint32_t count, void *out);
+ bool ready(std::uint32_t sector, std::uint32_t count);
+diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
+index 2ba8047..5b2db92 100644
+--- a/runtime/src/disc.cpp
++++ b/runtime/src/disc.cpp
+@@ -13,6 +13,8 @@
+ #include <map>
+ #include <set>
+ #include <string_view>
++#include <utility>
++#include <vector>
+ 
+ namespace ps2::disc {
+ 
+@@ -109,6 +111,110 @@ void index_layer(std::uint32_t pvd_sector, std::uint32_t base) {
+ 
+ void self_check();
+ 
++// The file of --disc-patch, all little-endian: "DISCPAT1", u32 groups, u32 runs; per group u32 first run, u32 runs, u32 step,
++// u32 0, u64 FNV-1a of every step-th original sector of the group; per run, in rising order, u32 sector, u32 count, u32 first
++// sector of its data; then from the next multiple of 2048 the data.
++struct PatchGroup { std::uint32_t first, runs, step, zero; std::uint64_t hash; };
++struct PatchRun { std::uint32_t sector, count, data; };
++struct Patch {
++    std::FILE *file = nullptr;
++    std::uint64_t start = 0;
++    std::vector<PatchGroup> groups;
++    std::vector<PatchRun> runs;
++};
++Patch g_patch;
++
++bool seek(std::FILE *file, std::uint64_t offset) {
++#if defined(_WIN32)
++    return _fseeki64(file, static_cast<long long>(offset), SEEK_SET) == 0;
++#else
++    return fseeko(file, static_cast<off_t>(offset), SEEK_SET) == 0;
++#endif
++}
++
++// `reader` with the patch laid over it: the groups that fit this image only.
++Reader patched(Reader reader) {
++    if (!g_patch.file) return reader;
++    std::vector<PatchRun> runs;
++    std::size_t used = 0;
++    std::uint8_t sector[kSector];
++    for (const PatchGroup &group : g_patch.groups) {
++        std::uint64_t hash = 0xCBF29CE484222325ull;
++        std::uint32_t n = 0;
++        bool whole = true;
++        for (std::uint32_t r = group.first; r < group.first + group.runs && whole; ++r)
++            for (std::uint32_t i = 0; i < g_patch.runs[r].count && whole; ++i)
++                if (n++ % group.step == 0) {
++                    whole = reader((std::uint64_t{g_patch.runs[r].sector} + i) * kSector, sector, kSector) == kSector;
++                    for (const std::uint8_t b : sector) hash = (hash ^ b) * 0x100000001B3ull;
++                }
++        if (!whole || hash != group.hash) continue;
++        ++used;
++        runs.insert(runs.end(), g_patch.runs.begin() + group.first, g_patch.runs.begin() + group.first + group.runs);
++    }
++    std::sort(runs.begin(), runs.end(), [](const PatchRun &a, const PatchRun &b) { return a.sector < b.sector; });
++    std::fprintf(stderr, "[disc] patch: %zu of %zu parts fit this image\n", used, g_patch.groups.size());
++    if (runs.empty()) return reader;
++    return [reader = std::move(reader), runs = std::move(runs), file = g_patch.file, start = g_patch.start](std::uint64_t offset, void *out,
++                                                                                                         std::size_t bytes) -> std::size_t {
++        const std::size_t got = reader(offset, out, bytes);
++        const std::uint64_t end = offset + got;
++        auto run = std::partition_point(runs.begin(), runs.end(),
++                                        [&](const PatchRun &r) { return (std::uint64_t{r.sector} + r.count) * kSector <= offset; });
++        for (; run != runs.end() && std::uint64_t{run->sector} * kSector < end; ++run) {
++            const std::uint64_t from = std::uint64_t{run->sector} * kSector;
++            const std::uint64_t a = std::max(from, offset), b = std::min(from + std::uint64_t{run->count} * kSector, end);
++            std::vector<std::uint8_t> change(static_cast<std::size_t>(b - a));
++            if (!seek(file, start + std::uint64_t{run->data} * kSector + (a - from)) || std::fread(change.data(), 1, change.size(), file) != change.size()) {
++                static bool said = false;
++                if (!std::exchange(said, true)) std::fprintf(stderr, "[disc] patch: cannot read its data, the original is used\n");
++                continue;
++            }
++            std::uint8_t *to = static_cast<std::uint8_t *>(out) + (a - offset);
++            for (std::size_t i = 0; i < change.size(); ++i) to[i] ^= change[i];
++        }
++        return got;
++    };
++}
++
++}
++
++bool load_patch(const std::string &path) {
++    if (g_patch.file) std::fclose(g_patch.file);
++    g_patch = {};
++    Patch p;
++    p.file = os::open(path, "rb");
++    if (!p.file) {
++        std::fprintf(stderr, "[disc] cannot open the patch %s\n", path.c_str());
++        return false;
++    }
++    const auto all = [&](void *to, std::size_t bytes) { return std::fread(to, 1, bytes, p.file) == bytes; };
++    static_assert(sizeof(PatchGroup) == 24 && sizeof(PatchRun) == 12);
++    const auto valid = [&] {
++        char magic[8];
++        std::uint32_t count[2];
++        if (!all(magic, 8) || std::memcmp(magic, "DISCPAT1", 8) != 0 || !all(count, 8)) return false;
++        if (!count[0] || !count[1] || count[0] > count[1] || count[1] > 1u << 20) return false;
++        p.groups.resize(count[0]);
++        p.runs.resize(count[1]);
++        if (!all(p.groups.data(), count[0] * sizeof(PatchGroup)) || !all(p.runs.data(), count[1] * sizeof(PatchRun))) return false;
++        for (const PatchGroup &g : p.groups)
++            if (!g.runs || !g.step || g.first > count[1] || g.runs > count[1] - g.first) return false;
++        std::uint64_t past = 0;
++        for (const PatchRun &r : p.runs) {
++            if (!r.count || r.sector < past) return false;
++            past = std::uint64_t{r.sector} + r.count;
++        }
++        p.start = (16 + p.groups.size() * sizeof(PatchGroup) + p.runs.size() * sizeof(PatchRun) + kSector - 1) / kSector * kSector;
++        return true;
++    };
++    if (!valid()) {
++        std::fprintf(stderr, "[disc] %s is not a disc patch or is damaged\n", path.c_str());
++        std::fclose(p.file);
++        return false;
++    }
++    g_patch = std::move(p);
++    return true;
+ }
+ 
+ bool open(const std::string &path) {
+@@ -149,7 +255,7 @@ bool open(const std::string &path) {
+ }
+ 
+ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
+-    g_reader = std::move(reader);
++    g_reader = patched(std::move(reader));
+     g_probe = std::move(probe);
+     g_size = size;
+     g_layer1 = 0;  // a second image without a second layer must not keep the first one's

@@ -1,0 +1,6 @@
+* -text
+# The engine's sources have LF line ends, and git apply needs its patches to match them on any core.autocrlf.
+*.patch text eol=lf
+*.sh text eol=lf
+*.pnach text eol=lf
+/patches/**/*.txt text eol=lf

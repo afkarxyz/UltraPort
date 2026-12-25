@@ -1,0 +1,8 @@
+# Made by scripts\build-extras.ps1: kind, game, file, bytes, SHA-256. The first line is the release's tag.
+tag extras-1
+english SLPS-25155 UltraPort-English-Evolution-2.zip 18338249 014610ff1496846cf7cae4a12c7b648d0dbf741720cd5e9e7b39174feaa3a46e
+english SLPS-25441 UltraPort-English-Evolution-3.zip 158808027 4b2e453ffd686399d15eff1dfaf113d699db8aa789a5ce4eba0d3017d9ed8f21
+english SLPS-25529 UltraPort-English-Rebirth.zip 26825860 e35c9bd10d63016bc12c3d62cb26c6db940c5c82346dfd33b107e25b2e689544
+textures SLPS-25155 UltraPort-HD-Textures-Evolution-2.zip 119323710 d41a339841a32520fe54d0b696e0d1f8ca0b6b3caeb29e7e22ac4c1284fb87cf
+textures SLPS-25441 UltraPort-HD-Textures-Evolution-3.zip 63889934 8f65d0c5361e4f5591bbd927fc7a4ce5603b94a62d0c1897c5b7db74c93f4505
+textures SLPS-25529 UltraPort-HD-Textures-Rebirth.zip 88184592 acf782913e5d9b25ff3a1c03ffd43d3f589663c136d586a7551c20214b73bd3b
