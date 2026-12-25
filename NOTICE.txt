@@ -16,6 +16,13 @@ patches/0001 to 0006 change ps2-native-recomp (https://github.com/exoteric33/ps2
   Copyright (C) 2002-2026 PCSX2 Dev Team (the graphics part in pcsx2-gs)
 Its source is not in this repository. scripts/get-engine.ps1 fetches the exact version and applies the patches.
 
+The source of a released UltraPort is https://github.com/afkarxyz/UltraPort at the tag of its version, with the engine's source as
+scripts/get-engine.ps1 there fetches it. A release also holds these files by others, unchanged:
+  SDL2.dll                      SDL 2, Copyright (C) 1997-2025 Sam Lantinga, zlib license, https://github.com/libsdl-org/SDL
+  dxcompiler.dll, dxil.dll      Microsoft's DirectX Shader Compiler, https://github.com/microsoft/DirectXShaderCompiler
+and in the game programs wgpu-native (MIT or Apache-2.0, https://github.com/gfx-rs/wgpu-native).
+The translated code of the games in the game programs belongs to the games' owners.
+
 The launcher (launcher/) is GPL-2.0-or-later. Parts by others in it, under their own licenses:
   src/bin/ultraport/astryx                  Astryx, MIT license, text in assets/astryx.LICENSE there
   src/bin/ultraport/astryx/assets           fonts under the SIL Open Font License 1.1, text beside each font

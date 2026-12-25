@@ -21,11 +21,20 @@ foreach ($build in $game, $rebirth, $evolution2) {
 }
 
 # Cargo reads .cargo\config.toml (static C runtime) from the folder it runs in.
+# CARGO_ENCODED_RUSTFLAGS takes the place of the flags in that file, so they are repeated here. The remap keeps the name of the person who
+# builds out of the program: panic messages hold the paths of the packages' sources.
+$cargoHome = $env:CARGO_HOME ? $env:CARGO_HOME : (Join-Path $env:USERPROFILE '.cargo')
+$rustup = $env:RUSTUP_HOME ? $env:RUSTUP_HOME : (Join-Path $env:USERPROFILE '.rustup')
+$flagsBefore = $env:CARGO_ENCODED_RUSTFLAGS
+$env:CARGO_ENCODED_RUSTFLAGS = @('-C', 'target-feature=+crt-static', "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=$rustup=rustup") -join [char]0x1f
 Push-Location (Join-Path $root 'launcher\ultraport')
 try {
     & cargo +1.100.1 build --locked --release --bin ultraport --target-dir $target
     if ($LASTEXITCODE) { throw 'UltraPort launcher compilation failed.' }
-} finally { Pop-Location }
+} finally {
+    Pop-Location
+    $env:CARGO_ENCODED_RUSTFLAGS = $flagsBefore
+}
 
 $null = New-Item -ItemType Directory -Force $runtime
 Copy-Item -LiteralPath (Join-Path $target 'release\ultraport.exe') -Destination (Join-Path $dist 'UltraPort.exe')
@@ -45,8 +54,29 @@ foreach ($extra in 'english', 'textures') {
     $old = Join-Path $runtime $extra
     if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse }
 }
-foreach ($file in 'LICENSE', 'LICENSE-MIT.txt', 'NOTICE.txt') {
-    Copy-Item -LiteralPath (Join-Path $engine $file) -Destination $runtime
+# License texts: UltraPort's own, the engine's, and those of the parts by others in the package.
+$licenses = Join-Path $runtime 'licenses'
+if (Test-Path -LiteralPath $licenses) { Remove-Item -LiteralPath $licenses -Recurse }
+$null = New-Item -ItemType Directory $licenses
+foreach ($old in 'LICENSE', 'LICENSE-MIT.txt', 'NOTICE.txt') { Remove-Item -LiteralPath (Join-Path $runtime $old) -ErrorAction Ignore }
+$astryx = Join-Path $root 'launcher\src\bin\ultraport\astryx\assets'
+$texts = [ordered]@{
+    'LICENSE.txt'               = Join-Path $root 'LICENSE'
+    'NOTICE.txt'                = Join-Path $root 'NOTICE.txt'
+    'ps2-native-recomp-NOTICE.txt' = Join-Path $engine 'NOTICE.txt'
+    'ps2-native-recomp-MIT.txt' = Join-Path $engine 'LICENSE-MIT.txt'
+    'Play-MPEG-tables.txt'      = Join-Path $engine 'runtime\src\ipu\NOTICE'
+    'DirectXShaderCompiler-Microsoft.txt' = Join-Path $engine 'third_party\dxc\LICENSE-MS.txt'
+    'DirectXShaderCompiler-LLVM.txt' = Join-Path $engine 'third_party\dxc\LICENSE-LLVM.txt'
+    'DirectXShaderCompiler-MIT.txt' = Join-Path $engine 'third_party\dxc\LICENCE-MIT.txt'
+    'Astryx.txt'                = Join-Path $astryx 'astryx.LICENSE'
+    'Figtree-font.txt'          = Join-Path $astryx 'figtree.OFL'
+    'Lucide.txt'                = Join-Path $root 'launcher\assets\lucide\LICENSE'
+    'Pad-icons.txt'             = Join-Path $root 'launcher\assets\pads\LICENSE.txt'
+}
+foreach ($name in $texts.Keys) { Copy-Item -LiteralPath $texts[$name] -Destination (Join-Path $licenses $name) }
+foreach ($font in Get-ChildItem -Directory (Join-Path $astryx 'themes\fonts')) {
+    Copy-Item -LiteralPath (Join-Path $font.FullName 'OFL.txt') -Destination (Join-Path $licenses "$($font.Name)-font.txt")
 }
 Copy-Item -LiteralPath (Join-Path $root 'docs\QUICKSTART.md') -Destination $dist
 if ($Zip) {
